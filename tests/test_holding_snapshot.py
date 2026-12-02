@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from holding_snapshot import validate_holdings, _write
+from holding_snapshot import validate_holdings, _write, require_preserved_holding_history
 from holding_fixture import make_holdings
 
 
@@ -51,3 +51,32 @@ class HoldingArchiveContractTest(unittest.TestCase):
             _write(root, 'index.json', index)
             with self.assertRaisesRegex(ValueError, 'member index'):
                 validate_holdings(root, summary, ['BU'], '2026-11-04')
+
+
+class HoldingHistoryPreservationTest(unittest.TestCase):
+    def test_newer_latest_date_cannot_hide_missing_published_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old", Path(folder) / "new"
+            make_holdings(old, ["BU"], "2026-11-04", "2026-11-03")
+            make_holdings(new, ["BU"], "2026-11-05", "2026-11-05")
+            with self.assertRaisesRegex(ValueError, "history would be removed"):
+                require_preserved_holding_history(old, new)
+
+    def test_unchanged_history_and_first_export_are_allowed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old", Path(folder) / "new"
+            make_holdings(old, ["BU"], "2026-11-04")
+            make_holdings(new, ["BU"], "2026-11-04")
+            require_preserved_holding_history(old, new)
+            require_preserved_holding_history(Path(folder) / "absent", new)
+
+    def test_contract_history_is_preserved_when_product_totals_still_exist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old", Path(folder) / "new"
+            make_holdings(old, ["BU"], "2026-11-04")
+            make_holdings(new, ["BU"], "2026-11-04")
+            index = json.loads((new / "index.json").read_text())
+            del index["varieties"]["BU"]["members"]["BU2611.SHF"]
+            _write(new, "index.json", index)
+            with self.assertRaisesRegex(ValueError, "BU/BU2611.SHF"):
+                require_preserved_holding_history(old, new)

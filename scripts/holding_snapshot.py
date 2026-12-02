@@ -214,3 +214,42 @@ def validate_holdings(root: Path, summary: dict, varieties: list[str], quote_dat
     return {"latestDate": index["latestDate"], "varieties": len(varieties), "memberRows": total_rows,
             "coverage": {"status": "ok" if expected_varieties and not missing_varieties else "partial", "missingVarieties": sorted(missing_varieties)},
             "verificationFiles": ["holdings/index.json", f"holdings/{sample['file']}", *[f"holdings/{ref['file']}" for ref in member_sample]]}
+
+
+def require_preserved_holding_history(previous: Path, current: Path) -> None:
+    """Reject a local database that would erase already published holdings dates."""
+    if not previous.exists():
+        return
+    old = json.loads((previous / "index.json").read_text())
+    new = json.loads((current / "index.json").read_text())
+    gaps = []
+    for variety, entry in old["varieties"].items():
+        # Disabling a configured variety may intentionally remove its public view.
+        if variety not in new["varieties"]:
+            continue
+        if not re.fullmatch(r"[A-Z]+", variety):
+            raise ValueError("holdings history has an invalid variety")
+        boards = [json.loads((folder / variety / "board.json").read_text()) for folder in (previous, current)]
+        observed = []
+        for board in boards:
+            point = board["topN"]["5"]["combined"]
+            observed.append({day for day, long, short in zip(board["common"]["dates"], point["longSum"], point["shortSum"])
+                             if long is not None or short is not None})
+        missing = observed[0] - observed[1]
+        if missing:
+            gaps.append(f"{variety}: {len(missing)} days ({', '.join(sorted(missing)[:3])})")
+        for scope in entry["members"]:
+            if not re.fullmatch(r"[A-Z0-9.]+", scope):
+                raise ValueError("holdings history has an invalid scope")
+            old_rows = json.loads((previous / variety / "members" / f"{scope}.json").read_text())["rows"]
+            past_dates = {boards[0]["common"]["dates"][row[0]] for row in old_rows}
+            if scope in new["varieties"][variety]["members"]:
+                new_rows = json.loads((current / variety / "members" / f"{scope}.json").read_text())["rows"]
+                next_dates = {boards[1]["common"]["dates"][row[0]] for row in new_rows}
+            else:
+                next_dates = set()
+            missing = past_dates - next_dates
+            if missing:
+                gaps.append(f"{variety}/{scope}: {len(missing)} days")
+    if gaps:
+        raise ValueError("holdings history would be removed; restore local source history before publishing: " + "; ".join(gaps[:10]))

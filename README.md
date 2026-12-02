@@ -30,3 +30,7 @@ The single weekday pipeline publishes after market data completes, then again af
 ## Operations
 
 The weekday database-to-Pages workflow, LaunchAgent, Git preflight, deployment verification, Feishu notifications, and operational logs live in the sibling `market-pipeline` project. This repository retains only the public site and its snapshot export Adapter.
+
+The exporter preserves published holdings history: it rejects an export that loses
+previously populated product or contract dates, even if the newest quote date has
+advanced. Restore missing local source history before retrying a rejected export.

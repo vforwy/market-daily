@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from snapshot_contract import SnapshotValidationError, publish_snapshot, snapshot_view_payloads
-from holding_snapshot import export_holdings
+from holding_snapshot import export_holdings, require_preserved_holding_history
 
 
 def fetch_json(client, path: str):
@@ -252,7 +252,12 @@ def export_snapshot(source_root: Path, output: Path) -> dict:
     if output.name != "snapshot.json":
         raise ValueError("Public Snapshot output must be named snapshot.json")
     client = _source_client(source_root)
-    report = publish_snapshot(output.parent, lambda stage: _generate_snapshot(client, stage / output.name))
+    def generate(stage):
+        report = _generate_snapshot(client, stage / output.name)
+        require_preserved_holding_history(output.parent / "holdings", stage / "holdings")
+        return report
+
+    report = publish_snapshot(output.parent, generate)
     return {**report, "output": str(output)}
 
 
