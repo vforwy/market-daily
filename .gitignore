@@ -8,3 +8,6 @@ output/
 !.env.example
 logs/
 public/.snapshot-*
+__pycache__/
+*.py[cod]
+.pytest_cache/
