@@ -700,7 +700,7 @@ export default function HoldingSeatPanel() {
         <strong>席位 {board.latestHoldingDate ?? '—'}</strong>
         <span>行情 {board.latestPriceDate ?? '—'}</span>
         <span>Tushare {board.metadata?.sourceDates?.tushare ?? '—'} · 新浪 {board.metadata?.sourceDates?.sina ?? '—'}</span>
-        {board.missingHoldingDates?.includes(activeDate) && <span className={styles.note}>本交易日席位未更新，曲线保留空缺</span>}
+        {board.missingHoldingDates?.includes(activeDate) && <span className={styles.note}>{board.nonDisclosure?.date === activeDate ? `本日合约持仓量均低于大商所披露门槛（最高 ${board.nonDisclosure.maxOpenInterest.toLocaleString('zh-CN')} 手，门槛 20,000 手）` : '本交易日席位未更新，曲线保留空缺'}</span>}
         <button type="button" className={styles.refresh} disabled={boardQuery.isFetching} onClick={() => { void boardQuery.refetch(); if (page === 'changes') { void changesQuery.refetch(); void rankHistoryQuery.refetch() } }}>{boardQuery.isFetching ? '刷新中…' : '刷新'}</button>
       </div>
       <div className={styles.controls}>

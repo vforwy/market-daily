@@ -2,7 +2,7 @@
 from holding_snapshot import _write
 
 
-def make_holdings(root, varieties, quote_date, holding_date=None):
+def make_holdings(root, varieties, quote_date, holding_date=None, *, exchange="SHF"):
     root.mkdir(parents=True, exist_ok=True)
     holding_date = holding_date or quote_date
     dates = sorted({holding_date, quote_date})
@@ -10,7 +10,7 @@ def make_holdings(root, varieties, quote_date, holding_date=None):
     values = lambda value: [value if i == position else None for i in range(len(dates))]
     index = {"formatVersion": 1, "quoteDate": quote_date, "latestDate": holding_date, "tradingDates": dates, "varieties": {}}
     for variety in varieties:
-        contract = f'{variety}2611.SHF'
+        contract = f'{variety}2611.{exchange}'
         point = {"longSum": values(20), "shortSum": values(0), "ratio": values(None)}
         common = {"variety": variety, "varietyName": variety, "policyVersion": "tushare_priority_v1",
                   "latestHoldingDate": holding_date, "latestPriceDate": quote_date,

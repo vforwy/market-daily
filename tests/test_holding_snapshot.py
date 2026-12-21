@@ -10,6 +10,30 @@ from holding_fixture import make_holdings
 
 
 class HoldingArchiveContractTest(unittest.TestCase):
+    def test_verified_dce_non_disclosure_does_not_block_current_market(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'archive'
+            other = Path(folder) / 'dce'
+            summary = make_holdings(root, ['RB'], '2026-12-18')
+            make_holdings(other, ['BZ'], '2026-12-18', '2026-12-14', exchange='DCE')
+            shutil.copytree(other / 'BZ', root / 'BZ')
+            index = json.loads((root / 'index.json').read_text())
+            index['varieties'].update(json.loads((other / 'index.json').read_text())['varieties'])
+            summary['varieties'] = 2
+            _write(root, 'index.json', index)
+            self.assertEqual(validate_holdings(root, summary, ['RB', 'BZ'], '2026-12-18')['coverage']['missingVarieties'], ['BZ'])
+            index['nonDisclosure'] = {'BZ': {'reason': 'dce_below_disclosure_threshold', 'date': '2026-12-18',
+                                             'maxOpenInterest': 18630, 'contractCount': 12}}
+            _write(root, 'index.json', index)
+            report = validate_holdings(root, summary, ['RB', 'BZ'], '2026-12-18')
+            self.assertEqual(report['coverage']['status'], 'ok')
+            self.assertEqual(report['coverage']['missingVarieties'], [])
+            index['nonDisclosure']['BZ']['maxOpenInterest'] = 20000
+            _write(root, 'index.json', index)
+            with self.assertRaisesRegex(ValueError, 'threshold'):
+                validate_holdings(root, summary, ['RB', 'BZ'], '2026-12-18')
+
     def test_current_and_previous_day_holdings_remain_separate_from_quote_date(self):
         for holding, status in [('2026-11-04', 'ok'), ('2026-11-03', 'partial')]:
             with self.subTest(holding=holding), tempfile.TemporaryDirectory() as folder:

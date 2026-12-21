@@ -41,6 +41,7 @@ def export_holdings(output_dir: Path, varieties: list[str], quote_date: str) -> 
     from app.core.holding_view import assemble_board
     from app.db.pool import get_conn
     from app.db.read import read_cursor
+    from app.ops.holding_pipeline import holding_coverage
 
     if output_dir.is_symlink():
         raise ValueError("holdings destination must not be a symlink")
@@ -51,6 +52,9 @@ def export_holdings(output_dir: Path, varieties: list[str], quote_date: str) -> 
     with read_cursor(get_conn) as cur:
         cur.execute("SELECT MIN(trade_date) FROM futures_holding_topn_daily")
         first = cur.fetchone()[0]
+        coverage = holding_coverage(cur, date.fromisoformat(quote_date), varieties=varieties)
+        if coverage["non_disclosure"]:
+            index["nonDisclosure"] = coverage["non_disclosure"]
         calendar_start = _as_date(first) - timedelta(days=366) if first else date.fromisoformat(quote_date) - timedelta(days=366)
         cur.execute("SELECT DISTINCT cal_date FROM futures_trade_cal WHERE is_open=1 AND cal_date BETWEEN %s AND %s ORDER BY cal_date", (calendar_start, quote_date))
         index["tradingDates"] = [_as_date(row[0]).isoformat() for row in cur.fetchall()]
@@ -134,6 +138,15 @@ def validate_holdings(root: Path, summary: dict, varieties: list[str], quote_dat
     total_rows = 0
     expected_varieties = []
     missing_varieties = []
+    non_disclosure = index.get("nonDisclosure", {})
+    require(isinstance(non_disclosure, dict) and non_disclosure.keys() <= set(varieties), "invalid non-disclosure varieties")
+    for variety, evidence in non_disclosure.items():
+        require(isinstance(evidence, dict) and evidence.get("reason") == "dce_below_disclosure_threshold"
+                and evidence.get("date") == quote_date and quote_date >= "2021-11-19", "invalid disclosure evidence")
+        maximum = evidence.get("maxOpenInterest")
+        count = evidence.get("contractCount")
+        require(type(maximum) is int and 0 <= maximum < 20000 and type(count) is int and count > 0,
+                "DCE disclosure threshold not satisfied")
 
     def load(ref):
         relative = ref.get("file", "")
@@ -176,9 +189,13 @@ def validate_holdings(root: Path, summary: dict, varieties: list[str], quote_dat
         holding_days = [d for d, value in zip(days, archive["topN"]["5"]["combined"]["longSum"]) if value is not None]
         require(entry.get("latestDate") == common["latestHoldingDate"] == max(holding_days, default=None), "holding date mismatch")
         require(common["missingHoldingDates"] == [d for d in days if d not in set(holding_days)], "missing trading days differ")
+        if variety in non_disclosure:
+            require(common["latestPriceDate"] == quote_date and quote_date in days and
+                    str(common["dominant"][days.index(quote_date)]).endswith(".DCE") and quote_date not in holding_days,
+                    "non-disclosure evidence conflicts with board")
         if entry["latestDate"]:
             dated.append(entry["latestDate"])
-            if entry["latestDate"] >= (date.fromisoformat(quote_date) - timedelta(days=45)).isoformat() and common["latestPriceDate"] == quote_date:
+            if variety not in non_disclosure and entry["latestDate"] >= (date.fromisoformat(quote_date) - timedelta(days=45)).isoformat() and common["latestPriceDate"] == quote_date:
                 expected_varieties.append(variety)
                 if entry["latestDate"] != quote_date:
                     missing_varieties.append(variety)
@@ -212,7 +229,7 @@ def validate_holdings(root: Path, summary: dict, varieties: list[str], quote_dat
     sample = index["varieties"][sample_variety]
     member_sample = list(sample["members"].values())[:2]
     return {"latestDate": index["latestDate"], "varieties": len(varieties), "memberRows": total_rows,
-            "coverage": {"status": "ok" if expected_varieties and not missing_varieties else "partial", "missingVarieties": sorted(missing_varieties)},
+            "coverage": {"status": "ok" if expected_varieties and not missing_varieties else "partial", "missingVarieties": sorted(missing_varieties), **({"nonDisclosure": non_disclosure} if non_disclosure else {})},
             "verificationFiles": ["holdings/index.json", f"holdings/{sample['file']}", *[f"holdings/{ref['file']}" for ref in member_sample]]}
 
 

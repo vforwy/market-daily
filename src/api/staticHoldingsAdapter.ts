@@ -7,6 +7,7 @@ interface HoldingsIndex {
   quoteDate: string
   latestDate: string | null
   tradingDates: string[]
+  nonDisclosure?: Record<string, NonNullable<HoldingSeatBoard["nonDisclosure"]>>
   varieties: Record<string, Asset & { latestDate: string | null; members: Record<string, Asset> }>
 }
 interface BoardArchive {
@@ -100,7 +101,8 @@ export function createStaticHoldingsAdapter(baseUrl: string, fetcher: typeof fet
       const entry = manifest.varieties[code(variety)]
       if (!entry) throw new Error('该品种未包含在持仓快照中')
       const archive = await asset<BoardArchive>(entry)
-      return { ...archive.common, topN, ...archive.topN[String(topN)] }
+      const nonDisclosure = manifest.nonDisclosure?.[code(variety)]
+      return { ...archive.common, topN, ...archive.topN[String(topN)], ...(nonDisclosure ? { nonDisclosure } : {}) }
     },
     async holdingSeatChanges(variety: string, date: string, topN: number, side: 'long' | 'short', contract = ''): Promise<HoldingSeatChanges> {
       selectedDate(date)

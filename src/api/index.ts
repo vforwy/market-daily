@@ -104,6 +104,7 @@ export interface HoldingSeatBoard {
   latestHoldingDate: string | null
   latestPriceDate: string | null
   missingHoldingDates: string[]
+  nonDisclosure?: { reason: "dce_below_disclosure_threshold"; date: string; maxOpenInterest: number; contractCount: number }
   metadata: { computedAt?: string | null; sourceDates?: { tushare?: string | null; sina?: string | null } }
   dates: string[]
   dominant: Array<string | null>
